@@ -1,4 +1,5 @@
 """Phase 3 tools: multi-voice, document, SRT and SSML to speech. Long work runs as jobs."""
+import asyncio
 import io
 import re
 import xml.etree.ElementTree as ET
@@ -10,8 +11,9 @@ from pydantic import BaseModel, Field
 
 import audio
 import jobs
+import media
 import store
-from engine import VoiceCfg, concurrency_for, is_gemini, run_limited, synth_pcm
+from engine import VoiceCfg, concurrency_for, is_gemini, run_limited, synth_many, synth_pcm
 
 router = APIRouter(prefix="/api")
 
@@ -231,46 +233,68 @@ async def srt_tts(p: SrtIn):
         return p.speaker_voices.get(c.speaker) or p.default_voice
 
     async def work(job: jobs.Job):
-        ids = [p.default_voice.voice_id] + [v.voice_id for v in p.speaker_voices.values()]
-        limit = concurrency_for(ids)
         job.message = f"Đang tạo giọng cho {len(cues)} block…"
-        pcms = await run_limited([lambda c=c: synth_pcm(voice_for(c), c.text.strip()) for c in cues], limit, job.step)
-
-        # room for each cue: until the next cue starts (last cue: its own length)
-        rooms = [max(0.2, (cues[i + 1].start if i + 1 < len(cues) else c.end) - c.start) for i, c in enumerate(cues)]
-        redo = [i for i, pcm in enumerate(pcms) if p.fit and audio.seconds(pcm) > rooms[i] + 0.05
-                and not is_gemini(voice_for(cues[i]).voice_id)]
-        if redo:
-            job.message = f"Đang tăng tốc {len(redo)} block cho khớp thời gian…"
-            job.total += len(redo)
-
-            async def faster(i: int):
-                v = voice_for(cues[i])
-                need = audio.seconds(pcms[i]) / rooms[i] * 1.03
-                return await synth_pcm(v, cues[i].text.strip(), speed=min(p.max_speed, v.speed * need))
-
-            for i, pcm in zip(redo, await run_limited([lambda i=i: faster(i) for i in redo], limit, job.step)):
-                pcms[i] = pcm
-
-        job.message = "Đang ghép theo timeline…"
-        total = max(max(c.end for c in cues), 0) + 1
-        pos_list, cursor, overflow = [], 0.0, 0
-        for c, pcm in zip(cues, pcms):
-            pos = max(c.start, cursor)
-            if pos - c.start > 0.15:
-                overflow += 1
-            pos_list.append(pos)
-            cursor = pos + audio.seconds(pcm)
-            total = max(total, cursor + 0.5)
-        track = np.zeros(int(total * audio.RATE), dtype=np.int16)
-        for pos, pcm in zip(pos_list, pcms):
-            s = int(pos * audio.RATE)
-            track[s:s + len(pcm)] = pcm[: len(track) - s]
+        # Gemini: all blocks of one voice go in a few requests (quota is per request), cut at the pauses
+        voices = [voice_for(c) for c in cues]
+        texts = [c.text.strip() for c in cues]
+        pcms = await synth_many(list(zip(voices, texts)), job.step)
+        track, sped, late = await place_on_timeline([c.start for c in cues], [c.end for c in cues],
+                                                   voices, texts, pcms, p.fit, p.max_speed, job)
         text = "\n".join((f"[{c.speaker}] " if c.speaker else "") + c.text for c in cues)
         return finish(job, track, text, p.default_voice.voice_id, f"[SRT] {len(cues)} block",
-                      {"cues": len(cues), "sped_up": len(redo), "late": overflow})
+                      {"cues": len(cues), "sped_up": sped, "late": late})
 
     return job_response(jobs.start("srt", work, total=len(cues)))
+
+
+def rooms_for(starts: list[float], ends: list[float]) -> list[float]:
+    """Time each line may take: until the next line starts (last line: its own length)."""
+    return [max(0.2, (starts[i + 1] if i + 1 < len(starts) else ends[i]) - starts[i]) for i in range(len(starts))]
+
+
+async def place_on_timeline(starts: list[float], ends: list[float], voices: list[VoiceCfg], texts: list[str],
+                            pcms: list[np.ndarray], fit: bool, max_speed: float,
+                            job: jobs.Job | None = None) -> tuple[np.ndarray, int, int]:
+    """Speed up lines that overrun the next one, then lay them out at their start times.
+    Returns (track, lines sped up, lines that still start late)."""
+    pcms = list(pcms)
+    rooms = rooms_for(starts, ends)
+    over = [i for i, pcm in enumerate(pcms) if fit and audio.seconds(pcm) > rooms[i] + 0.05]
+    redo = [i for i in over if not is_gemini(voices[i].voice_id)]
+    squeeze = [i for i in over if i not in redo]
+    if redo:
+        if job:
+            job.message = f"Đang tăng tốc {len(redo)} câu cho khớp thời gian…"
+            job.total += len(redo)
+
+        async def faster(i: int):
+            need = audio.seconds(pcms[i]) / rooms[i] * 1.03
+            return await synth_pcm(voices[i], texts[i], speed=min(max_speed, voices[i].speed * need))
+
+        limit = concurrency_for([voices[i].voice_id for i in redo])
+        for i, pcm in zip(redo, await run_limited([lambda i=i: faster(i) for i in redo], limit,
+                                                  job.step if job else None)):
+            pcms[i] = pcm
+    for i in squeeze:   # Gemini has no speed control: stretch the audio instead (no extra request)
+        f = min(max_speed, audio.seconds(pcms[i]) / rooms[i] * 1.02)
+        pcms[i] = await asyncio.to_thread(media.tempo, pcms[i], f)
+
+    if job:
+        job.message = "Đang ghép theo timeline…"
+    total = max(max(ends, default=0), 0) + 1
+    pos_list, cursor, late = [], 0.0, 0
+    for st, pcm in zip(starts, pcms):
+        pos = max(st, cursor)
+        if pos - st > 0.15:
+            late += 1
+        pos_list.append(pos)
+        cursor = pos + audio.seconds(pcm)
+        total = max(total, cursor + 0.5)
+    track = np.zeros(int(total * audio.RATE), dtype=np.int16)
+    for pos, pcm in zip(pos_list, pcms):
+        s = int(pos * audio.RATE)
+        track[s:s + len(pcm)] = pcm[: len(track) - s]
+    return track, len(redo) + len(squeeze), late
 
 
 # ---------------------------------------------------------------- SSML

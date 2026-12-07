@@ -21,12 +21,23 @@ from store import AUDIO, db  # noqa: E402
 import jobs  # noqa: E402
 import tools  # noqa: E402
 import voicelab  # noqa: E402
+import subtitles  # noqa: E402
+import media  # noqa: E402
+import video  # noqa: E402
+import slideshow  # noqa: E402
+import slide_import  # noqa: E402
+import dubbing  # noqa: E402
 
 FRONT = BASE.parent / "frontend" / "dist"
 
 app = FastAPI(title="TTS Local")
 app.include_router(tools.router)
 app.include_router(voicelab.router)
+app.include_router(subtitles.router)
+app.include_router(video.router)
+app.include_router(slideshow.router)
+app.include_router(slide_import.router)
+app.include_router(dubbing.router)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -235,7 +246,8 @@ def delete_history(hid: int):
 def status():
     return {"gemini": gemini.enabled(), "gemini_models": gemini.MODELS, "gemini_default_model": gemini.default_model(),
             "gemini_quota_wait": gemini.quota_status(),
-            "google": google_cloud.enabled(), "openai": openai_tts.enabled()}
+            "google": google_cloud.enabled(), "openai": openai_tts.enabled(),
+            "ffmpeg": media.version()}
 
 
 app.mount("/audio", StaticFiles(directory=AUDIO), name="audio")

@@ -52,7 +52,40 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
   - Remix giọng: thử remix qua API (cần Paid Tier 1). Nếu ở free tier thì tự chuyển sang "giọng phong cách" (giọng gốc + mô tả thay đổi).
   - Tab "⭐ Của tôi": đổi tên, xoá (xoá cả trên Gemini), nghe thử.
   - Google Cloud TTS / OpenAI TTS: tự bật khi có `GOOGLE_TTS_API_KEY` / `OPENAI_API_KEY` trong `.env` (chưa test vì chưa có key).
-- Tuỳ chọn: Video → SRT (Whisper local), dịch SRT, lồng tiếng video.
+- ✅ **Giai đoạn 5 – Phụ đề**:
+  - ffmpeg (Gyan.FFmpeg qua winget, `backend/media.py`) tách âm thanh từ mọi định dạng video/audio. Dùng lại cho phần dựng video sau này.
+  - Video → SRT: cắt thành đoạn ~5 phút ở chỗ lặng, Gemini (model văn bản, có fallback 3.8 → 3.6 → flash-latest) trả về cue JSON kèm mốc thời gian, có tuỳ chọn phân biệt người nói [A]/[B].
+  - Dịch SRT: Gemini dịch theo lô 80 block, giữ nguyên id và mốc thời gian.
+  - Chuyển tiếp 1 chạm: Video → SRT → Dịch → SRT → Giọng nói.
+- ✅ **Lồng tiếng video**: bước 5 ở trang SRT → Giọng nói (`backend/video.py`).
+  - ffmpeg trộn giọng mới với tiếng gốc (mức tuỳ chỉnh), giữ nguyên độ dài video.
+  - Phụ đề: không kèm, bật/tắt được (mov_text, copy hình) hoặc in cứng (libx264). Nếu codec hình không vào được MP4 thì tự mã hoá lại.
+  - Video chọn ở Video → SRT được chuyển thẳng qua các bước.
+- ✅ `run.bat`: double-click để cài (lần đầu), build và chạy.
+- ✅ **Ảnh → Video** (`backend/slideshow.py`, trang `#slides`):
+  - Mỗi cảnh gồm ảnh và lời đọc. Có thể dán kịch bản, mỗi đoạn là một cảnh.
+  - Khổ 16:9 / 9:16 / 1:1. Ảnh lệch khung: nền mờ / cắt cho đầy / viền đen.
+  - Zoom Ken Burns (xen kẽ vào/ra), chuyển cảnh xfade, nhạc nền tự lặp và nhỏ dần ở cuối.
+  - Phụ đề in lên hình, khớp từng câu:
+    - Edge/Azure: tạo giọng từng câu nên mốc thời gian chính xác.
+    - Gemini: gửi nhiều câu trong một request rồi cắt audio ở khoảng nghỉ giữa các câu, nên phụ đề cũng khớp từng câu.
+  - Kiểu chữ phụ đề: độ dày viền, màu chữ/viền, đổ bóng, hộp nền, chữ đậm, vị trí; có mẫu nhanh và xem trước.
+  - Xuất MP4 + SRT + MP3 giọng đọc.
+- ✅ **Tiết kiệm quota Gemini**:
+  - SRT → Speech và Ảnh → Video gửi tối đa 1500 ký tự / 40 dòng mỗi request, cắt audio tại các khoảng lặng (`audio.split_at_pauses`). Block dài hơn chỗ trống được tăng tốc bằng ffmpeg atempo, không tốn thêm request.
+  - Lời dặn phong cách viết bằng tiếng Anh, tách rõ khỏi lời đọc. Nếu audio dài bất thường (nghi đọc lẫn lời dặn) thì tự thử lại 1 lần.
+- ✅ **Nhập PDF / PowerPoint** (`backend/slide_import.py`): mỗi trang/slide thành một cảnh.
+  - PDF dựng ảnh bằng PyMuPDF.
+  - PPTX/PPT xuất bằng chính PowerPoint (giữ đúng font, bỏ slide ẩn). Không có PowerPoint thì dùng LibreOffice.
+  - Lời đọc lấy từ ghi chú diễn giả, chữ trên slide, hoặc để trống.
+- ✅ **Nhiều giọng trong một video**: thêm giọng phụ, mỗi cảnh chọn giọng. Trong kịch bản viết `Tên giọng: lời` để gán giọng. Câu Gemini cùng giọng vẫn gộp request.
+- ✅ **Lồng tiếng 1 chạm** (`backend/dubbing.py`, trang `#dubbing`):
+  - Đầu vào: link (YouTube, Facebook, TikTok… qua yt-dlp, YouTube dùng Node làm JS runtime) hoặc file MP4/MKV/MOV/MXF….
+  - Ngôn ngữ gốc tự nhận diện hoặc chọn tay. Dịch bằng `gemini-flash-lite-latest`; hết lượt thì tự chuyển model khác.
+  - Soát sửa: câu dịch cần tăng tốc quá 15 % thì Gemini rút gọn rồi đọc lại; phần còn dư được tăng tốc.
+  - Kết quả: MP4 (phụ đề kèm hoặc in cứng), SRT đích + SRT gốc, MP3 giọng. Trình phát bật/tắt phụ đề, có nút mở thư mục.
+- Edge TTS: tự thử lại 6 lần, giãn dần thời gian chờ, khi máy chủ Edge ngắt kết nối tạm thời.
+- Gợi ý tiếp: nhạc nền riêng cho từng đoạn, logo/watermark, xuất nhiều khổ cùng lúc. Google Cloud / OpenAI TTS chưa test (cần key).
 
 ## 5. Cần từ bạn
 - Không cần đăng nhập web gốc cho giai đoạn 1.

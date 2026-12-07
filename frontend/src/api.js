@@ -38,5 +38,58 @@ export const api = {
   remixVoice: (body) => req('/api/voices/remix', { method: 'POST', body }),
   renameVoice: (id, name) => req(`/api/my-voices/${id}`, { method: 'PATCH', body: { name } }),
   deleteVoice: (id) => req(`/api/my-voices/${id}`, { method: 'DELETE' }),
+  transcribe: async (file, lang, speakers) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('lang', lang || '')
+    fd.append('speakers', speakers ? 'true' : 'false')
+    const r = await fetch('/api/transcribe', { method: 'POST', body: fd })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)
+    return data
+  },
+  dub: async (file, fields) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    for (const [k, v] of Object.entries(fields)) fd.append(k, typeof v === 'string' ? v : JSON.stringify(v))
+    const r = await fetch('/api/dub', { method: 'POST', body: fd })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)
+    return data
+  },
+  dubbing: async ({ file, url, voice, options }) => {
+    const fd = new FormData()
+    if (file) fd.append('file', file)
+    fd.append('url', url || '')
+    fd.append('voice', JSON.stringify(voice))
+    fd.append('options', JSON.stringify(options))
+    const r = await fetch('/api/dubbing', { method: 'POST', body: fd })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)
+    return data
+  },
+  reveal: (url) => req('/api/reveal', { method: 'POST', body: { url } }),
+  slidesImport: async (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    const r = await fetch('/api/slides/import', { method: 'POST', body: fd })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)
+    return data
+  },
+  slideshow: async ({ images, music, scenes, voice, voices, options }) => {
+    const fd = new FormData()
+    fd.append('voices', JSON.stringify(voices || {}))
+    for (const f of images) fd.append('images', f)
+    if (music) fd.append('music', music)
+    fd.append('scenes', JSON.stringify(scenes))
+    fd.append('voice', JSON.stringify(voice))
+    fd.append('options', JSON.stringify(options))
+    const r = await fetch('/api/slideshow', { method: 'POST', body: fd })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)
+    return data
+  },
+  translateSrt: (body) => req('/api/srt/translate', { method: 'POST', body }),
   setFavorite: (voice_id, favorite) => req('/api/favorites', { method: 'POST', body: { voice_id, favorite } }),
 }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.js'
+import { DubStep, takeSrt } from './Subtitles.jsx'
 import { DEFAULT_VOICE, JobStatus, PageHeader, VoicePicker, useJob, voiceCfg } from '../components.jsx'
 import { loadJSON, saveJSON } from '../util.js'
 
@@ -35,6 +36,11 @@ export default function SrtPage() {
   const { job, error, busy, start } = useJob()
 
   const setDefVoice = (v) => { setDefVoiceState(v); saveJSON('srt:voice', v) }
+
+  useEffect(() => {
+    const h = takeSrt('srt')
+    if (h) { setSource('paste'); setRaw(h.srt); setFileName(h.name ? h.name + '.srt' : ''); parse(h.srt) }
+  }, [])
 
   async function parse(text) {
     setErr('')
@@ -72,7 +78,7 @@ export default function SrtPage() {
 
   return (
     <>
-      <PageHeader title="SRT → Giọng nói" subtitle="Lồng tiếng file phụ đề: giọng đọc bám theo mốc thời gian, tự tăng tốc khi câu dài hơn khoảng trống." />
+      <PageHeader title="SRT → Giọng nói" subtitle="Lồng tiếng file phụ đề: giọng đọc bám theo mốc thời gian, tự tăng tốc khi câu dài hơn khoảng trống. Có thể ghép thẳng vào video gốc." />
 
       <div className="card section">
         <h3><span className="step">1</span> Nguồn</h3>
@@ -142,6 +148,8 @@ export default function SrtPage() {
             )}
           </JobStatus>
         </div>
+
+        {job?.status === 'done' && job.result && <DubStep audioUrl={job.result.url} cues={cues} base={base} />}
       </>}
     </>
   )

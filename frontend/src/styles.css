@@ -98,6 +98,27 @@ textarea.small-prompt { min-height: 90px; width: 100%; }
 .my-voices { display: flex; flex-direction: column; gap: 10px; }
 .my-voice { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .my-voice audio { width: 100%; height: 34px; }
+/* ---- subtitles */
+textarea.srt-out { min-height: 260px; width: 100%; }
+.media-preview { width: 100%; max-height: 360px; border-radius: 10px; background: #000; margin-top: 10px; }
+.dropzone.slim { padding: 14px; margin-bottom: 8px; }
+.actions.wrap { flex-wrap: wrap; }
+.form-grid label.row { flex-direction: row; align-items: center; gap: 8px; }
+
+/* ---- slideshow */
+.scenes { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.scene { display: grid; grid-template-columns: 170px 1fr; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.scene-thumb { position: relative; max-height: 200px; background: #111827; border-radius: 8px; overflow: hidden; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; text-align: center; margin: 0 auto; width: 100%; }
+.scene-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.scene-no { position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+.scene-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.scene-body textarea { width: 100%; min-height: 70px; }
+.script-box { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.script-box textarea { width: 100%; }
+.media-preview.tall { max-height: 560px; }
+.row.wrap { flex-wrap: wrap; }
+@media (max-width: 700px) { .scene { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
 .stars { color: var(--accent); font-size: 11px; letter-spacing: 1px; }
 .empty { text-align: center; color: var(--muted); padding: 20px; }
@@ -183,3 +204,35 @@ textarea.mono, .doc-text, .import textarea, .block textarea { width: 100%; borde
 
 .soon-page {text-align: center; padding: 80px 20px; color: var(--muted); }
 .soon-page h1 { color: var(--text); }
+
+/* subtitle style editor (Ảnh → Video) */
+.sub-style { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border, #e5e7eb); }
+.sub-style h4 { margin: 0 0 8px; font-size: 14px; }
+.sub-preview {
+  display: flex; flex-direction: column; align-items: center; height: 150px; margin: 10px 0 12px;
+  padding: 14px; border-radius: 10px; font-family: Arial, sans-serif; text-align: center;
+  background: linear-gradient(135deg, #7aa6c2, #d9c7a4 55%, #5b6b4f);
+}
+.sub-preview span { line-height: 1.25; max-width: 92%; }
+.form-grid input[type=color] { width: 36px; height: 26px; padding: 0; border: 1px solid var(--border, #ccc); border-radius: 6px; background: none; cursor: pointer; }
+.import-deck { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.import-deck .error { flex-basis: 100%; }
+.import-deck select, .scene-voice { padding: 3px 6px; font-size: 12px; border-radius: 6px; }
+.scene-voice { max-width: 170px; }
+.btn.disabled { opacity: .6; pointer-events: none; }
+.nowrap { white-space: nowrap; }
+
+/* Lồng tiếng */
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.seg button { border: 0; background: var(--card); color: var(--text); padding: 7px 14px; cursor: pointer; font: inherit; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: #e8f0fe; color: #1a56db; font-weight: 600; }
+.url-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; background: var(--card); color: var(--text); box-sizing: border-box; }
+.dub-results { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.dub-result { padding: 18px 20px; border-radius: 14px; }
+.dub-title { margin: 0; font-size: 17px; }
+.dub-facts { margin: 4px 0 12px; }
+.dub-result .media-preview { width: 100%; max-height: 520px; background: #000; border-radius: 12px; }
+.btn.danger-solid { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 600; }
+.btn.danger-solid:hover { background: #991b1b; }
+.btn.on-green { background: #ecfdf3; border-color: #16a34a; color: #15803d; font-weight: 600; }

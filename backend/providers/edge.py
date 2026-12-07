@@ -36,15 +36,17 @@ def _pct(x: float) -> str:
 
 
 async def synthesize(text: str, voice: str, speed: float, pitch: int, volume: int) -> tuple[bytes, str]:
-    """Return (audio bytes, extension). Retries once if Edge stalls."""
+    """Return (audio bytes, extension). Edge sometimes drops a connection or briefly rate-limits
+    bursts of requests: retry with a growing pause (about 30 s in all) before giving up."""
     timeout = 30 + len(text) / 50  # long texts need more time
     last: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             return await asyncio.wait_for(_synth(text, voice, speed, pitch, volume), timeout)
         except Exception as e:  # noqa: BLE001
             last = e
-            await asyncio.sleep(1.5 * (attempt + 1))
+            if attempt < 5:
+                await asyncio.sleep(2 * (attempt + 1))
     raise RuntimeError(f"Edge TTS lỗi hoặc quá thời gian: {last!r}")
 
 

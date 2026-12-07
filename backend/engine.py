@@ -50,6 +50,32 @@ async def synth_pcm(v: VoiceCfg, text: str, speed: float | None = None, pitch: i
     return audio.gain(audio.trim_silence(pcm), volume)
 
 
+async def synth_lines(v: VoiceCfg, texts: list[str], on_request: Callable[[int], None] | None = None) -> list[np.ndarray]:
+    """Gemini only: many short lines in as few requests as possible (see gemini.synthesize_lines)."""
+    raws = await gemini.synthesize_lines(texts, v.voice_id, v.speed, v.style, v.model, on_request)
+    return [audio.gain(audio.from_bytes(r), v.volume) for r in raws]
+
+
+async def synth_many(items: list[tuple[VoiceCfg, str]], on_step: Callable[[int], None] | None = None) -> list[np.ndarray]:
+    """Speak (voice, text) pairs, keeping order. Gemini lines of the same voice share requests;
+    other providers get one request per line, a few at a time."""
+    out: list = [None] * len(items)
+    groups: dict[str, list[int]] = {}
+    for i, (v, _) in enumerate(items):
+        if is_gemini(v.voice_id):
+            groups.setdefault(v.model_dump_json(), []).append(i)
+    for idx in groups.values():
+        for i, pcm in zip(idx, await synth_lines(items[idx[0]][0], [items[i][1] for i in idx], on_step)):
+            out[i] = pcm
+    rest = [i for i in range(len(items)) if out[i] is None]
+    limit = concurrency_for([items[i][0].voice_id for i in rest])
+    done = await run_limited([lambda i=i: synth_pcm(*items[i]) for i in rest], limit,
+                             (lambda: on_step(1)) if on_step else None)
+    for i, pcm in zip(rest, done):
+        out[i] = pcm
+    return out
+
+
 T = TypeVar("T")
 
 

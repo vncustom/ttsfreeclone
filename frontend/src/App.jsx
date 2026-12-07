@@ -6,10 +6,13 @@ import DocumentPage from './tools/Document.jsx'
 import SrtPage from './tools/Srt.jsx'
 import SsmlPage from './tools/Ssml.jsx'
 import { DesignPage, RemixPage } from './tools/VoiceLab.jsx'
+import { TranslateSrtPage, VideoSrtPage } from './tools/Subtitles.jsx'
+import SlideshowPage from './tools/Slideshow.jsx'
+import DubbingPage from './tools/Dubbing.jsx'
 
 const SAMPLE = 'Xin chào! Đây là giọng đọc AI chạy trên máy của bạn. Hãy thay câu này bằng văn bản của bạn.'
 
-const PAGES = { multi: MultiVoicePage, doc: DocumentPage, srt: SrtPage, ssml: SsmlPage, design: DesignPage, remix: RemixPage }
+const PAGES = { multi: MultiVoicePage, doc: DocumentPage, srt: SrtPage, ssml: SsmlPage, design: DesignPage, remix: RemixPage, v2srt: VideoSrtPage, srttr: TranslateSrtPage, slides: SlideshowPage, dubbing: DubbingPage }
 
 const MENU = [
   { group: 'Chuyển văn bản', icon: '🔊', items: [
@@ -21,9 +24,11 @@ const MENU = [
     { key: 'ssml', label: 'TTS Forge SSML' },
   ] },
   { group: 'Sáng tạo Video', icon: '🎬', items: [
+    { key: 'dubbing', label: 'Lồng tiếng' },
+    { key: 'slides', label: 'Ảnh → Video' },
     { key: 'srt', label: 'SRT → Giọng nói' },
-    { key: 'v2srt', label: 'Video → SRT', soon: true },
-    { key: 'srttr', label: 'Dịch SRT', soon: true },
+    { key: 'v2srt', label: 'Video → SRT' },
+    { key: 'srttr', label: 'Dịch SRT' },
   ] },
 ]
 
@@ -43,6 +48,11 @@ function greeting() {
 export default function App() {
   const [page, setPageState] = useState(() => location.hash.slice(1) || 'tts')
   const setPage = (p) => { setPageState(p); history.replaceState(null, '', '#' + p) }
+  useEffect(() => {
+    const on = () => { setPageState(location.hash.slice(1) || 'tts'); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
   const [dark, setDark] = useState(() => localStorage.getItem('dark') === '1')
   const [collapsed, setCollapsed] = useState({})
   const [search, setSearch] = useState('')

@@ -38,26 +38,28 @@ VOICES = {
 # Vietnamese personas: a base voice + a style prompt (key -> name, base voice, description, prompt)
 PERSONAS_VI = {
     "nu-nam-kechuyen": ("Nữ miền Nam · Kể chuyện", "Sulafat", "Miền Nam, mềm mại, ấm áp, truyền cảm",
-                        "Đọc bằng giọng nữ miền Nam Việt Nam, mềm mại, ấm áp, truyền cảm như đang kể chuyện"),
+                        "Southern Vietnamese female voice (Saigon accent): soft, warm and expressive, like a storyteller"),
     "nam-nam-kechuyen": ("Nam miền Nam · Kể chuyện", "Algieba", "Miền Nam, ấm áp, cuốn hút, giọng trầm",
-                         "Đọc bằng giọng nam miền Nam Việt Nam, trầm ấm, cuốn hút như người kể chuyện"),
+                         "Southern Vietnamese male voice (Saigon accent): deep, warm and captivating, like a storyteller"),
     "nu-bac-tintuc": ("Nữ miền Bắc · Tin tức", "Kore", "Miền Bắc, rõ ràng, chuẩn mực",
-                      "Đọc bằng giọng nữ miền Bắc Việt Nam (Hà Nội), rõ ràng, chuẩn mực như phát thanh viên tin tức"),
+                      "Northern Vietnamese female voice (Hanoi accent): clear and polished, like a news anchor"),
     "nam-bac-thuyetminh": ("Nam miền Bắc · Thuyết minh", "Charon", "Miền Bắc, chắc chắn, phim tài liệu",
-                           "Đọc bằng giọng nam miền Bắc Việt Nam, chắc chắn, trầm, như thuyết minh phim tài liệu"),
+                           "Northern Vietnamese male voice (Hanoi accent): firm and deep, like a documentary narrator"),
     "nam-trung-thuyetminh": ("Nam miền Trung · Thuyết minh", "Orus", "Miền Trung, chắc chắn, giọng trầm",
-                             "Đọc bằng giọng nam miền Trung Việt Nam, chắc chắn, rõ ràng, như thuyết minh phim tài liệu"),
+                             "Central Vietnamese male voice: firm and clear, like a documentary narrator"),
     "nu-hue": ("Nữ Huế · Dịu dàng", "Vindemiatrix", "Giọng Huế, nhẹ nhàng, dịu dàng",
-               "Đọc bằng giọng nữ Huế, nhẹ nhàng, dịu dàng, chậm rãi"),
+               "Female voice with a Hue accent: light, gentle and unhurried"),
     "nu-troly": ("Nữ trẻ · Trợ lý", "Leda", "Trẻ trung, thân thiện, giọng cao",
-                 "Đọc bằng giọng nữ Việt Nam trẻ trung, thân thiện, vui vẻ như trợ lý ảo"),
+                 "Young Vietnamese female voice: friendly and cheerful, like a virtual assistant"),
     "nam-daotao": ("Nam · Đào tạo", "Iapetus", "Mạch lạc, năng động, giọng trầm",
-                   "Đọc bằng giọng nam Việt Nam mạch lạc, năng động, rõ ràng như giảng viên đào tạo"),
+                   "Vietnamese male voice: articulate, energetic and clear, like a corporate trainer"),
     "nu-quangcao": ("Nữ · Quảng cáo", "Laomedeia", "Năng lượng, hào hứng, lồng tiếng quảng cáo",
-                    "Đọc bằng giọng nữ Việt Nam đầy năng lượng, hào hứng như lồng tiếng quảng cáo"),
+                    "Energetic, excited Vietnamese female voice, like a commercial voice-over"),
     "nam-review": ("Nam · Review phim", "Fenrir", "Lôi cuốn, kịch tính, review phim",
-                   "Đọc bằng giọng nam Việt Nam lôi cuốn, có chút kịch tính như kênh review phim"),
+                   "Captivating Vietnamese male voice, a little dramatic, like a movie-review channel host"),
 }
+# Style notes are written in English on purpose: notes in the same language as the text are
+# easily mistaken for words to speak.
 
 CHUNK = 1500  # chars per request
 
@@ -189,9 +191,9 @@ def decode_audio_part(mime: str, data: bytes) -> bytes:
 
 def _speed_hint(speed: float) -> str:
     if speed >= 1.3:
-        return ", đọc nhanh"
+        return "fast"
     if speed <= 0.8:
-        return ", đọc chậm"
+        return "slow"
     return ""
 
 
@@ -215,14 +217,33 @@ def split_text(text: str, size: int = CHUNK) -> list[str]:
     return chunks
 
 
-def build_prompt(text: str, style: str) -> str:
-    """Keep style notes clearly apart from the words to speak; otherwise Gemini reads the notes aloud."""
-    if not style:
+def build_prompt(text: str, style: str, pace: str = "", lines: bool = False) -> str:
+    """Keep notes clearly apart from the words to speak; otherwise Gemini reads the notes aloud."""
+    notes = []
+    if style:
+        notes.append(f"Voice and style: {style}")
+    if pace:
+        notes.append(f"Pace: speak {pace}.")
+    if lines:
+        notes.append("Each line of the transcript is a separate subtitle. "
+                     "Pause for about one second after every line.")
+    if not notes:
         return text
-    return ("## DIRECTOR'S NOTES (do not read aloud)\n"
-            f"Style: {style}\n\n"
-            "## TRANSCRIPT (read only this, verbatim)\n"
+    return ("### DIRECTOR'S NOTES\n"
+            "These notes only describe how to perform. Never say any of them aloud.\n"
+            + "\n".join(notes) + "\n\n"
+            "#### TRANSCRIPT\n"
+            "Speak exactly the following text and nothing else:\n\n"
             f"{text}")
+
+
+def _looks_leaked(text: str, pcm: bytes, pace: str) -> bool:
+    """Audio far longer than the text needs usually means the notes were read aloud too."""
+    if sum(ord(ch) > 0x2E80 for ch in text) > len(text) * 0.3:   # CJK etc.: chars/second differ a lot
+        return False
+    secs = len(pcm) / 2 / 24000
+    expect = len(text) / 14 * (1.5 if pace == "slow" else 1)
+    return secs > expect * 2 + 3
 
 
 def clean_tail(pcm: bytes, rate: int = 24000) -> bytes:
@@ -272,8 +293,7 @@ def clean_tail(pcm: bytes, rate: int = 24000) -> bytes:
     return s.tobytes()
 
 
-async def _pcm(client: httpx.AsyncClient, text: str, voice: str, style: str, model: str) -> bytes:
-    prompt = build_prompt(text, style)
+async def _pcm(client: httpx.AsyncClient, prompt: str, voice: str, model: str) -> bytes:
     if voice.startswith("voice_"):  # stored (designed / remixed) voice
         voice_cfg = {"voice": voice}
         if not model.startswith("gemini-3.8"):
@@ -321,14 +341,56 @@ async def synthesize_pcm(text: str, voice_id: str, speed: float, style: str = ""
         raise RuntimeError("Chưa cấu hình GEMINI_API_KEY trong backend/.env")
     kind, _, key = voice_id.partition(":")
     voice, style = resolve(kind, key, style.strip())
-    hint = _speed_hint(speed)
-    if hint:
-        style = (style or "Đọc đoạn sau") + hint
+    pace = _speed_hint(speed)
     pcm = bytearray()  # clean_tail already ends each chunk with 0.25 s of silence
     async with httpx.AsyncClient(timeout=180) as c:
         for chunk in split_text(text):
-            pcm.extend(await _with_fallback(c, chunk, voice, style, model or default_model()))
+            pcm.extend(await _speak(c, chunk, voice, style, pace, model or default_model()))
     return bytes(pcm)
+
+
+async def _speak(c: httpx.AsyncClient, text: str, voice: str, style: str, pace: str, model: str,
+                 lines: bool = False) -> bytes:
+    prompt = build_prompt(text, style, pace, lines)
+    pcm = await _with_fallback(c, prompt, voice, model)
+    if prompt != text and _looks_leaked(text, pcm, pace):
+        pcm = await _with_fallback(c, prompt, voice, model)   # one retry; the model is not deterministic
+    return pcm
+
+
+MAX_LINES = 40   # lines per request when reading subtitles in a batch
+
+
+async def synthesize_lines(lines: list[str], voice_id: str, speed: float, style: str = "", model: str = "",
+                           on_request=None) -> list[bytes]:
+    """Speak many short lines with as few requests as possible: lines are sent together
+    (up to CHUNK chars), read with a pause between them, and the audio is cut at those pauses."""
+    if not enabled():
+        raise RuntimeError("Chưa cấu hình GEMINI_API_KEY trong backend/.env")
+    kind, _, key = voice_id.partition(":")
+    voice, style = resolve(kind, key, style.strip())
+    pace = _speed_hint(speed)
+    groups, cur, size = [], [], 0
+    for i, t in enumerate(lines):
+        t = " ".join(t.split())
+        if cur and (size + len(t) > CHUNK or len(cur) >= MAX_LINES):
+            groups.append(cur)
+            cur, size = [], 0
+        cur.append((i, t))
+        size += len(t) + 1
+    if cur:
+        groups.append(cur)
+    out: list[bytes] = [b""] * len(lines)
+    async with httpx.AsyncClient(timeout=240) as c:
+        for g in groups:
+            texts = [t for _, t in g]
+            raw = await _speak(c, "\n".join(texts), voice, style, pace, model or default_model(), lines=len(g) > 1)
+            parts = audio.split_at_pauses(audio.from_bytes(raw), [len(t) for t in texts])
+            for (i, _), p in zip(g, parts):
+                out[i] = p.tobytes()
+            if on_request:
+                on_request(len(g))
+    return out
 
 
 class DailyQuota(RuntimeError):
@@ -344,7 +406,7 @@ def _usable(model: str) -> bool:
     return time.time() >= _exhausted.get(model, 0)
 
 
-async def _with_fallback(c: httpx.AsyncClient, text: str, voice: str, style: str, model: str) -> bytes:
+async def _with_fallback(c: httpx.AsyncClient, prompt: str, voice: str, model: str) -> bytes:
     """Use the chosen model; if its daily free quota is gone, move on to the next model that still has quota."""
     order = [model] + [m["id"] for m in MODELS if m["id"] != model]
     if voice.startswith("voice_"):
@@ -355,7 +417,7 @@ async def _with_fallback(c: httpx.AsyncClient, text: str, voice: str, style: str
             tried.append(m)
             continue
         try:
-            return await _pcm(c, text, voice, style, m)
+            return await _pcm(c, prompt, voice, m)
         except DailyQuota:
             tried.append(m)
     names = ", ".join(next((x["name"] for x in MODELS if x["id"] == m), m) for m in tried)
