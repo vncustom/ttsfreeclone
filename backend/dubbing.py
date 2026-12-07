@@ -23,6 +23,7 @@ from langdetect import DetectorFactory, LangDetectException, detect
 from pydantic import BaseModel, ValidationError
 
 import audio
+import files
 import jobs
 import media
 import store
@@ -261,6 +262,7 @@ async def dubbing(
             (store.AUDIO / f"{stem}.vtt").write_text(to_vtt(tr), encoding="utf-8")
             (store.AUDIO / f"{stem}_goc.srt").write_text(to_srt(cues), encoding="utf-8")
             shutil.move(str(work / "voice.mp3"), store.AUDIO / f"{stem}_voice.mp3")
+            files.write_meta(stem, {"title": title, "target": opt.target, "src_lang": src_lang})
             job.done = job.total
             return {
                 "title": title, "url": f"/audio/{stem}.mp4", "srt_url": f"/audio/{stem}.srt",

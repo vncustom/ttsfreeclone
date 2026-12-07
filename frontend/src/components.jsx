@@ -27,7 +27,7 @@ export async function previewVoice(cfg, text) {
   const res = await api.tts({
     text: text || PREVIEW_TEXT[cfg.lang] || PREVIEW_TEXT.en,
     voice_id: cfg.voice_id, voice_name: cfg.voice_name, speed: cfg.speed, pitch: cfg.pitch,
-    volume: cfg.volume, style: cfg.style, model: cfg.model, preview: true,
+    volume: cfg.volume, style: cfg.style, model: cfg.model, preview: true, sample: !text,
   })
   previewAudio?.pause()
   previewAudio = new Audio(res.items[0].url)

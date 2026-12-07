@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 import audio
+import samples
 import store
 from providers import edge, gemini
 
@@ -20,7 +21,7 @@ SAMPLE_TEXT = {
 
 def _entry(v: dict) -> dict:
     return {**v, "voice_id": f"gemini-my:{v['id']}",
-            "sample_url": f"/audio/{v['sample']}" if v.get("sample") else None}
+            "sample_url": f"/samples/{v['sample']}" if v.get("sample") else None}
 
 
 @router.get("/my-voices")
@@ -38,7 +39,10 @@ async def _locale(lang: str) -> str:
 
 
 def _save_sample(pcm_bytes: bytes, vid: str) -> str:
-    return store.save_audio(audio.to_mp3(audio.from_bytes(pcm_bytes)), "mp3", store.new_batch(), 1, "_sample")
+    """Write data/samples/my/<vid>.mp3; returns its path relative to data/samples."""
+    rel = samples.my_sample_rel(vid)
+    (samples.SAMPLES / rel).write_bytes(audio.to_mp3(audio.from_bytes(pcm_bytes)))
+    return rel
 
 
 def _insert(**v) -> dict:
@@ -170,7 +174,7 @@ async def delete(vid: str):
         except RuntimeError as e:
             raise HTTPException(502, str(e))
     if v["sample"]:
-        (store.AUDIO / v["sample"]).unlink(missing_ok=True)
+        (samples.SAMPLES / v["sample"]).unlink(missing_ok=True)
     with store.db() as con:
         con.execute("DELETE FROM my_voices WHERE id=?", (vid,))
     return {"ok": True}

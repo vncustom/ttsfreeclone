@@ -69,6 +69,11 @@ export const api = {
     return data
   },
   reveal: (url) => req('/api/reveal', { method: 'POST', body: { url } }),
+  files: () => req('/api/files'),
+  openFilesFolder: () => req('/api/files/open-folder', { method: 'POST' }),
+  clearSamples: () => req('/api/files/clear-samples', { method: 'POST' }),
+  deleteFiles: (batches) => req('/api/files/delete', { method: 'POST', body: { batches } }),
+  cleanupFiles: (days, kinds) => req('/api/files/cleanup', { method: 'POST', body: { days, kinds } }),
   slidesImport: async (file) => {
     const fd = new FormData()
     fd.append('file', file)

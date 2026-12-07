@@ -27,6 +27,8 @@ import video  # noqa: E402
 import slideshow  # noqa: E402
 import slide_import  # noqa: E402
 import dubbing  # noqa: E402
+import files  # noqa: E402
+import samples  # noqa: E402
 
 FRONT = BASE.parent / "frontend" / "dist"
 
@@ -38,6 +40,7 @@ app.include_router(video.router)
 app.include_router(slideshow.router)
 app.include_router(slide_import.router)
 app.include_router(dubbing.router)
+app.include_router(files.router)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -156,7 +159,8 @@ class TTSIn(BaseModel):
     style: str = ""          # Gemini only: style prompt
     model: str = ""          # Gemini only: model id
     mode: str = "single"     # single | paragraphs
-    preview: bool = False    # preview: not stored in history
+    preview: bool = False    # preview: not stored in history, not kept in data/audio
+    sample: bool = False     # preview of the voice's fixed sample sentence: made once, then replayed
 
 
 async def synth_one(p: TTSIn, text: str) -> tuple[bytes, str]:
@@ -182,6 +186,24 @@ async def tts(p: TTSIn):
         parts = [s.strip() for s in re.split(r"\n\s*\n|\n", text) if s.strip()]
     else:
         parts = [text]
+    if p.preview:
+        # voice sample: one cached file per voice (+ settings); own text: a temporary file
+        if p.sample:
+            path, url = samples.voice_sample_path(p.voice_id, {
+                "text": text, "speed": p.speed, "pitch": p.pitch, "volume": p.volume, "style": p.style, "model": p.model})
+            if path.is_file():
+                return {"batch": "", "items": [{"url": url, "text": text, "index": 1, "cached": True}]}
+        try:
+            data, ext = await synth_one(p, text)
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(502, str(e))
+        if not p.sample or ext != "mp3":
+            path, url = samples.tmp_file(ext)
+        path.write_bytes(data)
+        return {"batch": "", "items": [{"url": url, "text": text, "index": 1}]}
+
     batch = uuid.uuid4().hex[:12]
     day = datetime.now().strftime("%Y%m%d")
     (AUDIO / day).mkdir(exist_ok=True)
@@ -196,12 +218,11 @@ async def tts(p: TTSIn):
         rel = f"{day}/{batch}_{i:03d}.{ext}"
         (AUDIO / rel).write_bytes(audio)
         item = {"url": f"/audio/{rel}", "text": part, "index": i}
-        if not p.preview:
-            with db() as con:
-                cur = con.execute(
-                    "INSERT INTO history(created,text,voice_id,voice_name,file,chars,batch) VALUES(?,?,?,?,?,?,?)",
-                    (datetime.now().isoformat(timespec="seconds"), part, p.voice_id, p.voice_name, rel, len(part), batch))
-                item["id"] = cur.lastrowid
+        with db() as con:
+            cur = con.execute(
+                "INSERT INTO history(created,text,voice_id,voice_name,file,chars,batch) VALUES(?,?,?,?,?,?,?)",
+                (datetime.now().isoformat(timespec="seconds"), part, p.voice_id, p.voice_name, rel, len(part), batch))
+            item["id"] = cur.lastrowid
         results.append(item)
     return {"batch": batch, "items": results}
 
@@ -251,6 +272,8 @@ def status():
 
 
 app.mount("/audio", StaticFiles(directory=AUDIO), name="audio")
+app.mount("/samples", StaticFiles(directory=samples.SAMPLES), name="samples")
+app.mount("/tmp-audio", StaticFiles(directory=samples.TMP), name="tmp-audio")
 
 if FRONT.exists():
     app.mount("/assets", StaticFiles(directory=FRONT / "assets"), name="assets")

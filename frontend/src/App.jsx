@@ -9,10 +9,11 @@ import { DesignPage, RemixPage } from './tools/VoiceLab.jsx'
 import { TranslateSrtPage, VideoSrtPage } from './tools/Subtitles.jsx'
 import SlideshowPage from './tools/Slideshow.jsx'
 import DubbingPage from './tools/Dubbing.jsx'
+import FilesPage from './tools/Files.jsx'
 
 const SAMPLE = 'Xin chào! Đây là giọng đọc AI chạy trên máy của bạn. Hãy thay câu này bằng văn bản của bạn.'
 
-const PAGES = { multi: MultiVoicePage, doc: DocumentPage, srt: SrtPage, ssml: SsmlPage, design: DesignPage, remix: RemixPage, v2srt: VideoSrtPage, srttr: TranslateSrtPage, slides: SlideshowPage, dubbing: DubbingPage }
+const PAGES = { multi: MultiVoicePage, doc: DocumentPage, srt: SrtPage, ssml: SsmlPage, design: DesignPage, remix: RemixPage, v2srt: VideoSrtPage, srttr: TranslateSrtPage, slides: SlideshowPage, dubbing: DubbingPage, files: FilesPage }
 
 const MENU = [
   { group: 'Chuyển văn bản', icon: '🔊', items: [
@@ -29,6 +30,9 @@ const MENU = [
     { key: 'srt', label: 'SRT → Giọng nói' },
     { key: 'v2srt', label: 'Video → SRT' },
     { key: 'srttr', label: 'Dịch SRT' },
+  ] },
+  { group: 'Tài nguyên', icon: '📁', items: [
+    { key: 'files', label: 'Quản lý file' },
   ] },
 ]
 
@@ -125,7 +129,7 @@ function TTSPage() {
   const [historyKey, setHistoryKey] = useState(0)
   const previewAudio = useRef(null)
 
-  async function generate(preview = false, overrideVoice = null, overrideText = null) {
+  async function generate(preview = false, overrideVoice = null, overrideText = null, sample = false) {
     const v = overrideVoice || voice
     if (!v) return setError('Hãy chọn một giọng đọc')
     const t = overrideText ?? text
@@ -135,7 +139,7 @@ function TTSPage() {
     try {
       const res = await api.tts({
         text: t, voice_id: v.id, voice_name: v.name, ...settings,
-        mode: preview ? 'single' : mode, preview,
+        mode: preview ? 'single' : mode, preview, sample,
       })
       if (preview) {
         previewAudio.current?.pause()
@@ -185,7 +189,7 @@ function TTSPage() {
           voice={voice} setVoice={setVoice}
           settings={settings} setSettings={setSettings}
           busy={busy}
-          onPreviewVoice={(v, lang) => generate(true, v, PREVIEW_TEXT[lang] || PREVIEW_TEXT.en)}
+          onPreviewVoice={(v, lang) => generate(true, v, PREVIEW_TEXT[lang] || PREVIEW_TEXT.en, true)}
           onPreview={() => generate(true, null, text.slice(0, 200))}
           onGenerate={() => generate(false)}
           historyKey={historyKey}

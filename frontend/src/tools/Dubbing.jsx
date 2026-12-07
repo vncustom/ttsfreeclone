@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { DEFAULT_VOICE, PageHeader, VoicePicker, useJob, voiceCfg } from '../components.jsx'
 import { langLabel, loadJSON, saveJSON } from '../util.js'
+import { batchOf } from './Files.jsx'
 
 const LANGS = ['vi', 'en', 'zh', 'ja', 'ko', 'th', 'id', 'ms', 'fil', 'km', 'lo', 'fr', 'de', 'es', 'pt', 'it', 'ru', 'hi', 'ar', 'tr', 'nl', 'pl', 'uk']
 const ACCEPT = '.mp4,.mkv,.mov,.mxf,.avi,.webm,.m4v,.ts,.mts,.flv,.wmv'
@@ -42,6 +43,15 @@ export default function DubbingPage() {
     setPreview(u)
     return () => URL.revokeObjectURL(u)
   }, [file])
+
+  // drop cards whose files were deleted (here or in Quản lý file)
+  useEffect(() => {
+    api.files().then((d) => {
+      const alive = new Set(d.groups.map((g) => g.batch))
+      setResults((rs) => { const n = rs.filter((r) => alive.has(batchOf(r.url))); if (n.length !== rs.length) saveJSON('dubbing:results', n); return n })
+    }).catch(() => {})
+  }, [])
+  const dropResult = (id) => setResults((rs) => { const n = rs.filter((x) => x.id !== id); saveJSON('dubbing:results', n); return n })
 
   // keep finished jobs as result cards (also after a reload)
   useEffect(() => {
@@ -146,7 +156,13 @@ export default function DubbingPage() {
 
       {results.length > 0 && (
         <div className="dub-results">
-          {results.map((r) => <DubResult key={r.id} r={r} onRemove={() => setResults((rs) => { const n = rs.filter((x) => x.id !== r.id); saveJSON('dubbing:results', n); return n })} />)}
+          {results.length > 1 && (
+            <div className="row small muted">
+              {results.length} video đã lồng tiếng ·
+              <a href="#files">Quản lý tất cả file</a>
+            </div>
+          )}
+          {results.map((r) => <DubResult key={r.id} r={r} onRemove={() => dropResult(r.id)} />)}
         </div>
       )}
     </>
@@ -173,11 +189,17 @@ function DubResult({ r, onRemove }) {
   async function reveal() {
     try { await api.reveal(r.url); setMsg('') } catch (e) { setMsg(e.message) }
   }
+  async function del() {
+    if (!confirm(`Xoá vĩnh viễn "${name}" (video, phụ đề, giọng MP3) khỏi máy? Không khôi phục được.\n\nNếu đã tải về rồi thì bản đã tải vẫn còn.`)) return
+    try { await api.deleteFiles([batchOf(r.url)]); onRemove() } catch (e) { setMsg(e.message) }
+  }
   return (
     <div className="card dub-result">
       <div className="row">
         <h3 className="dub-title">{name} · sang {viName(r.target)}</h3>
-        <button className="btn tiny" title="Bỏ khỏi danh sách (không xoá file)" onClick={onRemove} style={{ marginLeft: 'auto' }}>✕</button>
+        <span style={{ marginLeft: 'auto' }} />
+        <button className="btn tiny" title="Ẩn khỏi danh sách này, file vẫn giữ trên máy (xem ở Quản lý file)" onClick={onRemove}>Ẩn</button>
+        <button className="btn tiny danger" title="Xoá video và các file đi kèm khỏi máy" onClick={del}>🗑 Xoá</button>
       </div>
       <div className="muted dub-facts">{facts}</div>
       <video ref={video} className="media-preview" src={r.url} controls crossOrigin="anonymous"

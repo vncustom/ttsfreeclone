@@ -13,6 +13,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
 import audio
+import files
 import jobs
 import media
 import store
@@ -292,6 +293,9 @@ async def slideshow(
                 shutil.copy(work / "subs.srt", store.AUDIO / srt_rel)
             mp3_rel = f"{day}/{batch}_001_voice.mp3"
             shutil.copy(work / "voice.mp3", store.AUDIO / mp3_rel)
+            first = next((s.text.strip() for s in sc if s.text.strip()), "")
+            files.write_meta(f"{day}/{batch}_001_video", {
+                "title": f"{len(sc)} cảnh · " + (first[:100] + ("…" if len(first) > 100 else "") if first else "không lời")})
             job.done = job.total
             return {"url": f"/audio/{rel}", "srt_url": f"/audio/{srt_rel}" if srt_rel else None,
                     "voice_url": f"/audio/{mp3_rel}", "duration": round(total, 2),

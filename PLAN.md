@@ -84,6 +84,15 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
   - Ngôn ngữ gốc tự nhận diện hoặc chọn tay. Dịch bằng `gemini-flash-lite-latest`; hết lượt thì tự chuyển model khác.
   - Soát sửa: câu dịch cần tăng tốc quá 15 % thì Gemini rút gọn rồi đọc lại; phần còn dư được tăng tốc.
   - Kết quả: MP4 (phụ đề kèm hoặc in cứng), SRT đích + SRT gốc, MP3 giọng. Trình phát bật/tắt phụ đề, có nút mở thư mục.
+- ✅ **Quản lý file** (`backend/files.py`, trang `#files`, menu Tài nguyên):
+  - Gom file theo lần tạo (batch), phân loại Lồng tiếng / Ảnh → Video / Giọng nói / Nghe thử. Có tìm kiếm, xem/nghe, tải, mở thư mục.
+  - Xoá từng mục hoặc nhiều mục; dọn file cũ hơn N ngày. Xoá file thì xoá luôn dòng lịch sử đi kèm.
+  - Mẫu giọng để riêng ở `data/samples` (`backend/samples.py`):
+    - Nghe thử giọng: mỗi giọng (kèm cài đặt) tạo câu mẫu một lần, sau đó phát lại file có sẵn.
+    - Mẫu của "Giọng của tôi" ở `data/samples/my`.
+    - Nghe thử đoạn văn tự gõ ghi vào `data/tmp`, tự xoá sau 1 giờ.
+    - `data/audio` chỉ còn file kết quả thật.
+  - Trang Lồng tiếng có nút Ẩn / 🗑 Xoá, và tự bỏ thẻ của video đã bị xoá.
 - Edge TTS: tự thử lại 6 lần, giãn dần thời gian chờ, khi máy chủ Edge ngắt kết nối tạm thời.
 - Gợi ý tiếp: nhạc nền riêng cho từng đoạn, logo/watermark, xuất nhiều khổ cùng lúc. Google Cloud / OpenAI TTS chưa test (cần key).
 
