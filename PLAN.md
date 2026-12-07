@@ -56,6 +56,8 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
   - ffmpeg (Gyan.FFmpeg qua winget, `backend/media.py`) tách âm thanh từ mọi định dạng video/audio. Dùng lại cho phần dựng video sau này.
   - Video → SRT: cắt thành đoạn ~5 phút ở chỗ lặng, Gemini (model văn bản, có fallback 3.8 → 3.6 → flash-latest) trả về cue JSON kèm mốc thời gian, có tuỳ chọn phân biệt người nói [A]/[B].
   - Dịch SRT: Gemini dịch theo lô 80 block, giữ nguyên id và mốc thời gian.
+  - Video → SRT có công tắc "Dịch phụ đề" để dịch luôn sau khi nhận dạng. Kết quả có 2 tab: bản gốc và bản dịch.
+  - Mọi kết quả SRT tải được thêm bản .txt (chỉ lời thoại, không số thứ tự, không mốc thời gian).
   - Chuyển tiếp 1 chạm: Video → SRT → Dịch → SRT → Giọng nói.
 - ✅ **Lồng tiếng video**: bước 5 ở trang SRT → Giọng nói (`backend/video.py`).
   - ffmpeg trộn giọng mới với tiếng gốc (mức tuỳ chỉnh), giữ nguyên độ dài video.

@@ -266,3 +266,11 @@ textarea.mono, .doc-text, .import textarea, .block textarea { width: 100%; borde
 .tag[class*=kind-] { padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .ok-msg { padding: 8px 12px; border-radius: 8px; background: #ecfdf3; color: #15803d; margin: 6px 0; }
 .samples-line { gap: 8px; align-items: center; margin: 4px 0 6px; }
+
+/* toggle switch (Video → SRT: dịch phụ đề) */
+.translate-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; }
+.switch { position: relative; width: 42px; height: 24px; border-radius: 999px; border: 0; background: #cbd5e1; cursor: pointer; padding: 0; transition: background .15s; flex: none; }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: left .15s; }
+.switch.on { background: #16a34a; }
+.switch.on .knob { left: 21px; }
+.switch-label { font-weight: 600; cursor: pointer; user-select: none; }

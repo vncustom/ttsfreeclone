@@ -200,7 +200,9 @@ def transcribe_prompt(lang: str, speakers: bool, prev: str) -> str:
 
 
 @router.post("/transcribe")
-async def transcribe(file: UploadFile = File(...), lang: str = Form(""), speakers: bool = Form(False)):
+async def transcribe(file: UploadFile = File(...), lang: str = Form(""), speakers: bool = Form(False),
+                     translate_to: str = Form("")):
+    translate_to = translate_to.strip()[:40]
     suffix = Path(file.filename or "").suffix.lower() or ".bin"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
     size = 0
@@ -223,7 +225,13 @@ async def transcribe(file: UploadFile = File(...), lang: str = Form(""), speaker
         job.total = len(spans)
         cues = await transcribe_pcm(a, lang, speakers, job)
         duration = len(a) / RATE
-        return {"srt": to_srt(cues), "cues": cues, "duration": round(duration, 1)}
+        out = {"srt": to_srt(cues), "cues": cues, "duration": round(duration, 1)}
+        if translate_to and cues and translate_to.split("-")[0] != (lang or "").split("-")[0]:
+            job.total += (len(cues) + BATCH - 1) // BATCH
+            tr = await translate_cues(cues, translate_to, "", job, source=lang)
+            out.update(translated_srt=to_srt(tr), translated_cues=tr, target=translate_to,
+                       untranslated=sum(1 for a_, b_ in zip(cues, tr) if a_["text"] == b_["text"]))
+        return out
 
     job = jobs.start("transcribe", work, total=1)
     return {"job_id": job.id}

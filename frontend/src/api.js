@@ -38,11 +38,12 @@ export const api = {
   remixVoice: (body) => req('/api/voices/remix', { method: 'POST', body }),
   renameVoice: (id, name) => req(`/api/my-voices/${id}`, { method: 'PATCH', body: { name } }),
   deleteVoice: (id) => req(`/api/my-voices/${id}`, { method: 'DELETE' }),
-  transcribe: async (file, lang, speakers) => {
+  transcribe: async (file, lang, speakers, translateTo = '') => {
     const fd = new FormData()
     fd.append('file', file)
     fd.append('lang', lang || '')
     fd.append('speakers', speakers ? 'true' : 'false')
+    fd.append('translate_to', translateTo || '')
     const r = await fetch('/api/transcribe', { method: 'POST', body: fd })
     const data = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`)

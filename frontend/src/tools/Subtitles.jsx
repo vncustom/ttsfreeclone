@@ -40,13 +40,30 @@ function Progress({ job, error }) {
   )
 }
 
-function SrtResult({ srt, setSrt, name, extra, actions }) {
+/** SRT -> plain text: one line per block, no numbers or timecodes. */
+export function srtToText(srt) {
+  return srt.replace(/\r/g, '').split(/\n\s*\n/).map((block) => block.split('\n')
+    .filter((l) => l.trim() && !/^\d+$/.test(l.trim()) && !/-->/.test(l)).join(' ').trim())
+    .filter(Boolean).join('\n') + '\n'
+}
+
+function downloadText(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function SrtResult({ srt, setSrt, name, extra, actions, tabs }) {
   return (
     <div className="card section">
       <h3><span className="step">✓</span> Kết quả {extra}</h3>
+      {tabs}
       <textarea className="mono srt-out" value={srt} onChange={(e) => setSrt(e.target.value)} />
       <div className="actions wrap">
         <button className="btn" onClick={() => download(srt, name)}>⬇ Tải {name}</button>
+        <button className="btn" title="Chỉ lời thoại, không số thứ tự và mốc thời gian"
+          onClick={() => downloadText(srtToText(srt), name.replace(/\.srt$/i, '') + '.txt')}>⬇ Tải .txt (không mốc thời gian)</button>
         <button className="btn" onClick={() => navigator.clipboard.writeText(srt)}>📋 Sao chép</button>
         {actions}
       </div>
@@ -61,7 +78,11 @@ export function VideoSrtPage() {
   const [lang, setLang] = useState('vi')
   const [speakers, setSpeakers] = useState(false)
   const [srt, setSrt] = useState('')
+  const [trSrt, setTrSrt] = useState('')        // translated version, if asked for
+  const [view, setView] = useState('orig')      // orig | tr
   const [info, setInfo] = useState(null)
+  const [translate, setTranslate] = useState(() => localStorage.getItem('v2srt:translate') === '1')
+  const [target, setTarget] = useState(() => localStorage.getItem('v2srt:target') || 'en')
   const { job, error, busy, start } = useJob()
 
   useEffect(() => () => mediaUrl && URL.revokeObjectURL(mediaUrl), [mediaUrl])
@@ -70,20 +91,32 @@ export function VideoSrtPage() {
     if (!f) return
     setFile(f)
     setSrt('')
+    setTrSrt('')
     setInfo(null)
     setMediaUrl(URL.createObjectURL(f))
   }
+  function toggleTranslate() {
+    const on = !translate
+    setTranslate(on)
+    localStorage.setItem('v2srt:translate', on ? '1' : '0')
+  }
 
+  const sameLang = translate && lang && lang === target
   async function run() {
-    const j = await start(api.transcribe(file, lang, speakers))
+    const j = await start(api.transcribe(file, lang, speakers, translate && !sameLang ? target : ''))
     if (j?.status === 'done') {
       setSrt(j.result.srt)
-      setInfo({ cues: j.result.cues.length, duration: j.result.duration })
+      setTrSrt(j.result.translated_srt || '')
+      setView(j.result.translated_srt ? 'tr' : 'orig')
+      setInfo({ cues: j.result.cues.length, duration: j.result.duration, target: j.result.target, untranslated: j.result.untranslated })
     }
   }
 
   const base = (file?.name || 'phu-de').replace(/\.[^.]+$/, '')
   const isVideo = file?.type.startsWith('video')
+  const showTr = view === 'tr' && trSrt
+  const curSrt = showTr ? trSrt : srt
+  const curName = showTr ? `${base}.${info?.target || target}.srt` : `${base}.srt`
 
   return (
     <>
@@ -116,19 +149,42 @@ export function VideoSrtPage() {
             Phân biệt người nói ([A], [B]…)
           </label>
         </div>
+        <div className="translate-row">
+          <button type="button" role="switch" aria-checked={translate} className={'switch' + (translate ? ' on' : '')} onClick={toggleTranslate}>
+            <span className="knob" />
+          </button>
+          <span className="switch-label" onClick={toggleTranslate}>🌐 Dịch phụ đề</span>
+          {translate && (
+            <label className="row small">sang
+              <select value={target} onChange={(e) => { setTarget(e.target.value); localStorage.setItem('v2srt:target', e.target.value) }}>
+                {LANGS.map((l) => <option key={l} value={l}>{langLabel(l)}</option>)}
+              </select>
+            </label>
+          )}
+          {translate && <span className="muted small">{sameLang ? 'Cùng ngôn ngữ với video, sẽ không dịch.' : 'Thêm 1 lượt Gemini văn bản cho mỗi 80 câu. Kết quả có cả bản gốc và bản dịch.'}</span>}
+        </div>
         <div className="muted small">Video được cắt thành đoạn ~5 phút; mỗi đoạn là 1 lượt gọi Gemini (model văn bản, không tốn lượt TTS). Mốc thời gian có thể lệch khoảng ±0,3 giây, bạn sửa được ngay bên dưới.</div>
         <div className="actions">
-          <button className="btn primary" disabled={!file || busy} onClick={run}>{busy ? 'Đang nhận dạng…' : '📝 Tạo phụ đề'}</button>
+          <button className="btn primary" disabled={!file || busy} onClick={run}>
+            {busy ? 'Đang xử lý…' : translate && !sameLang ? `📝 Tạo phụ đề + dịch sang ${langLabel(target).split(' - ')[0]}` : '📝 Tạo phụ đề'}
+          </button>
         </div>
         <Progress job={job} error={error} />
       </div>
 
       {srt && (
-        <SrtResult srt={srt} setSrt={setSrt} name={`${base}.srt`}
-          extra={info && <span className="pill">{info.cues} block · {fmtTime(info.duration)}</span>}
+        <SrtResult srt={curSrt} setSrt={showTr ? setTrSrt : setSrt} name={curName}
+          extra={info && <span className="pill">{info.cues} block · {fmtTime(info.duration)}
+            {trSrt && info.untranslated > 0 ? ` · ${info.untranslated} câu chưa dịch` : ''}</span>}
+          tabs={trSrt && (
+            <div className="tabs-inline" style={{ marginBottom: 8 }}>
+              <button className={view === 'orig' ? 'on' : ''} onClick={() => setView('orig')}>Bản gốc</button>
+              <button className={view === 'tr' ? 'on' : ''} onClick={() => setView('tr')}>Bản dịch · {langLabel(info?.target || target).split(' - ')[0]}</button>
+            </div>
+          )}
           actions={<>
-            <button className="btn" onClick={() => sendSrt(srt, base, 'srttr', isVideo && file)}>🌐 Dịch phụ đề này</button>
-            <button className="btn primary" onClick={() => sendSrt(srt, base, 'srt', isVideo && file)}>🎙 Lồng tiếng</button>
+            {!showTr && <button className="btn" onClick={() => sendSrt(srt, base, 'srttr', isVideo && file)}>🌐 Dịch phụ đề này</button>}
+            <button className="btn primary" onClick={() => sendSrt(curSrt, showTr ? `${base}.${info?.target}` : base, 'srt', isVideo && file)}>🎙 Lồng tiếng</button>
           </>} />
       )}
     </>
