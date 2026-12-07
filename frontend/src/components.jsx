@@ -188,6 +188,25 @@ export function JobStatus({ job, error, children, filename }) {
   )
 }
 
+/** Which Gemini/Gemma models answered: groups = [[label, [{model, count}]], ...]. */
+export function ModelsLine({ groups }) {
+  const parts = (groups || []).filter(([, list]) => list?.length)
+  if (!parts.length) return null
+  const first = (l) => l === 'Nghe chép' ? '' : 'gemini-flash-lite-latest'
+  return (
+    <div className="models-line small muted" title="Model đã trả lời; khác model đầu tiên nghĩa là đã chuyển sang dự phòng">
+      🤖 {parts.map(([label, list], i) => (
+        <span key={label}>{i > 0 && ' · '}{label}: {list.map((m, j) => (
+          <span key={m.model}>{j > 0 && ', '}
+            <code className={first(label) && m.model !== first(label) ? 'fallback' : ''}>{m.model}</code>
+            {list.length > 1 || m.count > 1 ? ` ×${m.count}` : ''}
+          </span>
+        ))}</span>
+      ))}
+    </div>
+  )
+}
+
 export function PageHeader({ title, subtitle }) {
   return (
     <section className="hero small-hero">

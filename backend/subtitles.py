@@ -26,7 +26,11 @@ router = APIRouter(prefix="/api")
 RATE = 16000
 CHUNK_SEC = 300
 MAX_UPLOAD = 1024 * 1024 * 1024  # 1 GB
+# Transcription (audio in): Gemini only, GEMINI_TEXT_MODEL (.env) first, then this order.
 TEXT_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-flash-lite-latest"]
+# Text-only jobs (translate SRT, dubbing translate / shorten): fixed order, Gemma has its own free quota.
+TRANSLATE_MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemma-4-31b-it",
+                    "gemini-3.6-flash", "gemini-3.8-flash"]
 _exhausted: dict[str, float] = {}
 
 
@@ -96,16 +100,26 @@ def _vi_429(r: httpx.Response) -> str:
     return "Gemini báo hết lượt cho các model văn bản. Thử lại sau ít phút (hoặc mai nếu hết lượt ngày)."
 
 
+def model_list(used: list[str]) -> list[dict]:
+    """['a','a','b'] -> [{'model':'a','count':2}, {'model':'b','count':1}] (first-use order)."""
+    out: dict[str, int] = {}
+    for m in used:
+        out[m] = out.get(m, 0) + 1
+    return [{"model": m, "count": n} for m, n in out.items()]
+
+
 async def gemini_json(parts: list[dict], schema: dict, job: jobs.Job | None = None, model: str = "",
-                      used: list | None = None) -> list:
-    """generateContent with JSON output, falling back across TEXT_MODELS on quota / overload.
+                      used: list | None = None, chain: list[str] | None = None) -> list:
+    """generateContent with JSON output, falling back across a model chain on quota / overload.
+    chain: the order to try (default TEXT_MODELS with GEMINI_TEXT_MODEL first).
     model: try this one first. used: the model that answered is appended here."""
     import time
     key = os.getenv("GEMINI_API_KEY", "")
     if not key:
         raise RuntimeError("Chưa cấu hình GEMINI_API_KEY trong backend/.env")
-    preferred = model or os.getenv("GEMINI_TEXT_MODEL")
-    models = ([preferred] if preferred else []) + [m for m in TEXT_MODELS if m != preferred]
+    preferred = model or ("" if chain else os.getenv("GEMINI_TEXT_MODEL", ""))
+    chain = chain or TEXT_MODELS
+    models = ([preferred] if preferred else []) + [m for m in chain if m != preferred]
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "responseSchema": schema, "temperature": 0.2},
@@ -131,7 +145,8 @@ async def gemini_json(parts: list[dict], schema: dict, job: jobs.Job | None = No
                 if r.status_code == 200:
                     try:
                         cand = r.json()["candidates"][0]
-                        text = "".join(p.get("text", "") for p in cand["content"]["parts"])
+                        text = "".join(p.get("text", "") for p in cand["content"]["parts"] if not p.get("thought"))
+                        text = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text)
                         data = json.loads(text)
                         if used is not None:
                             used.append(model)
@@ -161,6 +176,9 @@ async def gemini_json(parts: list[dict], schema: dict, job: jobs.Job | None = No
                     break
                 if r.status_code == 400 and "safety" in r.text.lower():
                     raise RuntimeError("Gemini từ chối nội dung vì chính sách an toàn")
+                if r.status_code == 400 and "not supported" in r.text.lower():
+                    last = f"Model {model} không hỗ trợ yêu cầu này"
+                    break
                 raise RuntimeError(f"Gemini lỗi {r.status_code}: {r.text[:300]}")
     raise RuntimeError(last or "Không gọi được Gemini")
 
@@ -223,14 +241,17 @@ async def transcribe(file: UploadFile = File(...), lang: str = Form(""), speaker
             os.unlink(tmp.name)
         spans = split_points(a)
         job.total = len(spans)
-        cues = await transcribe_pcm(a, lang, speakers, job)
+        stt: list[str] = []
+        cues = await transcribe_pcm(a, lang, speakers, job, used=stt)
         duration = len(a) / RATE
-        out = {"srt": to_srt(cues), "cues": cues, "duration": round(duration, 1)}
+        out = {"srt": to_srt(cues), "cues": cues, "duration": round(duration, 1), "models": model_list(stt)}
         if translate_to and cues and translate_to.split("-")[0] != (lang or "").split("-")[0]:
             job.total += (len(cues) + BATCH - 1) // BATCH
-            tr = await translate_cues(cues, translate_to, "", job, source=lang)
+            tr_used: list[str] = []
+            tr = await translate_cues(cues, translate_to, "", job, source=lang, used=tr_used)
             out.update(translated_srt=to_srt(tr), translated_cues=tr, target=translate_to,
-                       untranslated=sum(1 for a_, b_ in zip(cues, tr) if a_["text"] == b_["text"]))
+                       untranslated=sum(1 for a_, b_ in zip(cues, tr) if a_["text"] == b_["text"]),
+                       translate_models=model_list(tr_used))
         return out
 
     job = jobs.start("transcribe", work, total=1)
@@ -238,7 +259,7 @@ async def transcribe(file: UploadFile = File(...), lang: str = Form(""), speaker
 
 
 async def transcribe_pcm(a: np.ndarray, lang: str, speakers: bool, job: jobs.Job | None = None,
-                         label: str = "Đang nhận dạng") -> list[dict]:
+                         label: str = "Đang nhận dạng", used: list | None = None) -> list[dict]:
     """16 kHz mono PCM -> cues [{index, start, end, speaker, text}] (one Gemini request per ~5 min)."""
     spans = split_points(a)
     cues, prev = [], ""
@@ -248,7 +269,7 @@ async def transcribe_pcm(a: np.ndarray, lang: str, speakers: bool, job: jobs.Job
         mp3 = await asyncio.to_thread(to_mp3, a[s0:s1])
         parts = [{"inlineData": {"mimeType": "audio/mpeg", "data": base64.b64encode(mp3).decode()}},
                  {"text": transcribe_prompt(lang, speakers, prev)}]
-        items = await gemini_json(parts, CUE_SCHEMA, job)
+        items = await gemini_json(parts, CUE_SCHEMA, job, used=used)
         off, clip = s0 / RATE, (s1 - s0) / RATE
         got = []
         for it in items if isinstance(items, list) else []:
@@ -296,9 +317,10 @@ async def srt_translate(p: TranslateIn):
     batches = [cues[i:i + BATCH] for i in range(0, len(cues), BATCH)]
 
     async def work(job: jobs.Job):
-        out = await translate_cues(cues, p.target, p.notes, job)
+        used: list[str] = []
+        out = await translate_cues(cues, p.target, p.notes, job, used=used)
         missing = sum(1 for a_, b_ in zip(cues, out) if a_["text"] == b_["text"])
-        return {"srt": to_srt(out), "cues": out, "untranslated": missing}
+        return {"srt": to_srt(out), "cues": out, "untranslated": missing, "models": model_list(used)}
 
     job = jobs.start("translate", work, total=len(batches))
     return {"job_id": job.id}
@@ -323,7 +345,7 @@ async def translate_cues(cues: list[dict], target: str, notes: str = "", job: jo
             + (f"- Extra instructions: {notes}\n" if notes.strip() else "")
             + "Input JSON:\n" + json.dumps(data, ensure_ascii=False)
         )
-        items = await gemini_json([{"text": prompt}], TR_SCHEMA, job, model, used)
+        items = await gemini_json([{"text": prompt}], TR_SCHEMA, job, model, used, TRANSLATE_MODELS)
         got = {int(it["id"]): str(it.get("text", "")).strip() for it in items if isinstance(it, dict) and "id" in it}
         for c in batch:
             out.append({**c, "text": got.get(c["index"]) or c["text"]})

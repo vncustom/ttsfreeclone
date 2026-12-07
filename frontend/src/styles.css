@@ -274,3 +274,8 @@ textarea.mono, .doc-text, .import textarea, .block textarea { width: 100%; borde
 .switch.on { background: #16a34a; }
 .switch.on .knob { left: 21px; }
 .switch-label { font-weight: 600; cursor: pointer; user-select: none; }
+
+/* models that answered (Gemini / Gemma fallback) */
+.models-line { margin: 2px 0 8px; }
+.models-line code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--bg-soft, rgba(127,127,127,.12)); }
+.models-line code.fallback { background: #fff3cd; color: #8a5a00; }

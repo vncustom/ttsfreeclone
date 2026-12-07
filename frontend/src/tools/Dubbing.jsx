@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
-import { DEFAULT_VOICE, PageHeader, VoicePicker, useJob, voiceCfg } from '../components.jsx'
+import { DEFAULT_VOICE, ModelsLine, PageHeader, VoicePicker, useJob, voiceCfg } from '../components.jsx'
 import { langLabel, loadJSON, saveJSON } from '../util.js'
 import { batchOf } from './Files.jsx'
 
@@ -184,7 +184,7 @@ function DubResult({ r, onRemove }) {
     r.revised ? `soát sửa ${r.revised} câu` : null,
     `dùng giọng ${r.voice_name}`,
     r.src_lang && !r.same_lang ? `gốc: ${viName(r.src_lang)}` : null,
-    r.text_model ? `dịch: ${r.text_model}` : null,
+    !r.models && r.text_model ? `dịch: ${r.text_model}` : null,
   ].filter(Boolean).join(' · ')
   async function reveal() {
     try { await api.reveal(r.url); setMsg('') } catch (e) { setMsg(e.message) }
@@ -202,6 +202,7 @@ function DubResult({ r, onRemove }) {
         <button className="btn tiny danger" title="Xoá video và các file đi kèm khỏi máy" onClick={del}>🗑 Xoá</button>
       </div>
       <div className="muted dub-facts">{facts}</div>
+      {r.models && <ModelsLine groups={[['Nghe chép', r.models.transcribe], ['Dịch', r.models.translate], ['Rút gọn', r.models.shorten]]} />}
       <video ref={video} className="media-preview" src={r.url} controls crossOrigin="anonymous"
         onLoadedMetadata={(e) => { const t = e.target.textTracks?.[0]; if (t) t.mode = subsOn ? 'showing' : 'hidden' }}>
         {r.vtt_url && <track kind="subtitles" src={r.vtt_url} srcLang={r.target} label={viName(r.target)} default />}

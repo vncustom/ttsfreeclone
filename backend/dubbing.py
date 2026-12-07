@@ -28,7 +28,8 @@ import jobs
 import media
 import store
 from engine import VoiceCfg, synth_many
-from subtitles import gemini_json, load_audio, to_srt, transcribe_pcm, translate_cues
+from subtitles import (TRANSLATE_MODELS, gemini_json, load_audio, model_list, to_srt, transcribe_pcm,
+                       translate_cues)
 from tools import place_on_timeline, rooms_for
 from video import ISO3, audio_path, build_args
 
@@ -36,7 +37,6 @@ router = APIRouter(prefix="/api")
 DetectorFactory.seed = 0
 
 MAX_UPLOAD = 4 * 1024 * 1024 * 1024
-TRANSLATE_MODEL = "gemini-flash-lite-latest"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".mxf", ".avi", ".webm", ".m4v", ".ts", ".mts", ".flv", ".wmv"}
 SHORTEN_OVER = 1.15      # a line needing more than 15 % speed-up gets rewritten shorter
 
@@ -93,7 +93,7 @@ async def shorten(lines: list[dict], target: str, job: jobs.Job, used: list) -> 
         "key facts. Use natural spoken wording; drop filler words first. Return one item per id.\n"
         "Input JSON:\n" + json.dumps(lines, ensure_ascii=False)
     )
-    items = await gemini_json([{"text": prompt}], SHORT_SCHEMA, job, TRANSLATE_MODEL, used)
+    items = await gemini_json([{"text": prompt}], SHORT_SCHEMA, job, used=used, chain=TRANSLATE_MODELS)
     return {int(it["id"]): str(it.get("text", "")).strip() for it in items if isinstance(it, dict) and it.get("text")}
 
 
@@ -161,7 +161,9 @@ async def dubbing(
     async def run(job: jobs.Job):
         nonlocal src, title
         t0 = time.time()
-        used: list[str] = []
+        stt_used: list[str] = []
+        tr_used: list[str] = []
+        short_used: list[str] = []
         try:
             # 1. video
             if src is None:
@@ -177,7 +179,7 @@ async def dubbing(
             # 2. transcribe
             job.message = "Đang tách âm thanh…"
             a = await asyncio.to_thread(load_audio, str(src))
-            cues = await transcribe_pcm(a, opt.src_lang, False, None, "Đang nhận dạng lời nói")
+            cues = await transcribe_pcm(a, opt.src_lang, False, None, "Đang nhận dạng lời nói", stt_used)
             if not cues:
                 raise RuntimeError("Không nghe thấy lời nói nào trong video")
             src_lang = opt.src_lang
@@ -195,7 +197,7 @@ async def dubbing(
             else:
                 job.message = f"Đang dịch {len(cues)} câu…"
                 job.total += (len(cues) + 79) // 80     # translate_cues steps once per batch
-                tr = await translate_cues(cues, opt.target, opt.notes, job, TRANSLATE_MODEL, src_lang, used)
+                tr = await translate_cues(cues, opt.target, opt.notes, job, source=src_lang, used=tr_used)
             job.step()
 
             # 4. voice
@@ -217,7 +219,7 @@ async def dubbing(
                             "max_chars": max(8, int(len(texts[i]) * rooms[i] / audio.seconds(pcms[i]) * 0.95))}
                            for i in long_]
                     try:
-                        short = await shorten(req, opt.target, job, used)
+                        short = await shorten(req, opt.target, job, short_used)
                     except RuntimeError:
                         short = {}   # keep the long lines; they are sped up below
                     redo = [i for i in long_ if short.get(i) and short[i] != texts[i]]
@@ -270,7 +272,9 @@ async def dubbing(
                 "voice_url": f"/audio/{stem}_voice.mp3",
                 "src_lang": src_lang, "target": opt.target, "same_lang": bool(same),
                 "lines": len(tr), "revised": revised, "sped_up": sped, "late": late,
-                "voice_name": v.voice_name or v.voice_id, "text_model": used[0] if used else "",
+                "voice_name": v.voice_name or v.voice_id, "text_model": tr_used[0] if tr_used else "",
+                "models": {"transcribe": model_list(stt_used), "translate": model_list(tr_used),
+                           "shorten": model_list(short_used)},
                 "elapsed": round(time.time() - t0, 1), "duration": round(info["duration"], 2),
                 "size": (store.AUDIO / f"{stem}.mp4").stat().st_size,
                 "cues": [{"start": c["start"], "end": c["end"], "text": c["text"]} for c in tr],

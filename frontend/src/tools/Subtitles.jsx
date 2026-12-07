@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api.js'
-import { PageHeader, useJob } from '../components.jsx'
+import { ModelsLine, PageHeader, useJob } from '../components.jsx'
 import { fmtTime, langLabel } from '../util.js'
 
 const LANGS = ['vi', 'en', 'zh', 'ja', 'ko', 'th', 'id', 'fr', 'de', 'es', 'pt', 'it', 'ru', 'hi', 'ar']
@@ -54,10 +54,11 @@ function downloadText(text, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function SrtResult({ srt, setSrt, name, extra, actions, tabs }) {
+function SrtResult({ srt, setSrt, name, extra, actions, tabs, models }) {
   return (
     <div className="card section">
       <h3><span className="step">✓</span> Kết quả {extra}</h3>
+      <ModelsLine groups={models} />
       {tabs}
       <textarea className="mono srt-out" value={srt} onChange={(e) => setSrt(e.target.value)} />
       <div className="actions wrap">
@@ -108,7 +109,8 @@ export function VideoSrtPage() {
       setSrt(j.result.srt)
       setTrSrt(j.result.translated_srt || '')
       setView(j.result.translated_srt ? 'tr' : 'orig')
-      setInfo({ cues: j.result.cues.length, duration: j.result.duration, target: j.result.target, untranslated: j.result.untranslated })
+      setInfo({ cues: j.result.cues.length, duration: j.result.duration, target: j.result.target, untranslated: j.result.untranslated,
+        models: [['Nghe chép', j.result.models], ['Dịch', j.result.translate_models]] })
     }
   }
 
@@ -173,7 +175,7 @@ export function VideoSrtPage() {
       </div>
 
       {srt && (
-        <SrtResult srt={curSrt} setSrt={showTr ? setTrSrt : setSrt} name={curName}
+        <SrtResult srt={curSrt} setSrt={showTr ? setTrSrt : setSrt} name={curName} models={info?.models}
           extra={info && <span className="pill">{info.cues} block · {fmtTime(info.duration)}
             {trSrt && info.untranslated > 0 ? ` · ${info.untranslated} câu chưa dịch` : ''}</span>}
           tabs={trSrt && (
@@ -263,6 +265,7 @@ export function TranslateSrtPage() {
   const [notes, setNotes] = useState('')
   const [out, setOut] = useState('')
   const [left, setLeft] = useState(0)
+  const [models, setModels] = useState([])
   const [err, setErr] = useState('')
   const { job, error, busy, start } = useJob()
 
@@ -283,7 +286,7 @@ export function TranslateSrtPage() {
   async function run() {
     setOut('')
     const j = await start(api.translateSrt({ srt: src, target, notes }))
-    if (j?.status === 'done') { setOut(j.result.srt); setLeft(j.result.untranslated) }
+    if (j?.status === 'done') { setOut(j.result.srt); setLeft(j.result.untranslated); setModels(j.result.models || []) }
   }
 
   const blocks = (src.match(/-->/g) || []).length
@@ -323,7 +326,7 @@ export function TranslateSrtPage() {
       </div>
 
       {out && (
-        <SrtResult srt={out} setSrt={setOut} name={`${outName}.srt`}
+        <SrtResult srt={out} setSrt={setOut} name={`${outName}.srt`} models={[['Dịch', models]]}
           extra={left > 0 && <span className="pill">{left} block giữ nguyên</span>}
           actions={<button className="btn primary" onClick={() => sendSrt(out, outName, 'srt')}>🎙 Lồng tiếng</button>} />
       )}

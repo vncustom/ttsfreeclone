@@ -13,6 +13,11 @@ Lồng tiếng từ link YouTube cần Node.js (đã có sẵn vì dùng để b
 Nhập file PowerPoint ở trang Ảnh → Video cần Microsoft PowerPoint hoặc LibreOffice. PDF không cần gì thêm.
 Tuỳ chọn: copy `backend/.env.example` thành `backend/.env` và điền `GEMINI_API_KEY` để có giọng Gemini.
 
+Cùng key đó dùng cho nghe chép, dịch và rút gọn phụ đề.
+- `GEMINI_TEXT_MODEL` trong `.env` chọn model thử đầu tiên khi nghe chép audio.
+- Dịch và rút gọn luôn đi theo thứ tự `gemini-flash-lite-latest` → `gemini-flash-latest` → `gemma-4-31b-it` → `gemini-3.6-flash` → `gemini-3.8-flash`.
+- Model quá tải hoặc hết lượt thì app tự chuyển model kế. Kết quả ghi rõ model nào đã trả lời. Chi tiết ở PLAN.md, mục "Model dự phòng".
+
 ## Chạy
 **Cách nhanh nhất:** double-click `run.bat`.
 - Lần đầu: tự tạo môi trường Python, cài thư viện và build giao diện.

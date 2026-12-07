@@ -54,7 +54,7 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
   - Google Cloud TTS / OpenAI TTS: tự bật khi có `GOOGLE_TTS_API_KEY` / `OPENAI_API_KEY` trong `.env` (chưa test vì chưa có key).
 - ✅ **Giai đoạn 5 – Phụ đề**:
   - ffmpeg (Gyan.FFmpeg qua winget, `backend/media.py`) tách âm thanh từ mọi định dạng video/audio. Dùng lại cho phần dựng video sau này.
-  - Video → SRT: cắt thành đoạn ~5 phút ở chỗ lặng, Gemini (model văn bản, có fallback 3.8 → 3.6 → flash-latest) trả về cue JSON kèm mốc thời gian, có tuỳ chọn phân biệt người nói [A]/[B].
+  - Video → SRT: cắt thành đoạn ~5 phút ở chỗ lặng, Gemini (model văn bản, xem mục "Model dự phòng") trả về cue JSON kèm mốc thời gian, có tuỳ chọn phân biệt người nói [A]/[B].
   - Dịch SRT: Gemini dịch theo lô 80 block, giữ nguyên id và mốc thời gian.
   - Video → SRT có công tắc "Dịch phụ đề" để dịch luôn sau khi nhận dạng. Kết quả có 2 tab: bản gốc và bản dịch.
   - Mọi kết quả SRT tải được thêm bản .txt (chỉ lời thoại, không số thứ tự, không mốc thời gian).
@@ -83,7 +83,7 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
 - ✅ **Nhiều giọng trong một video**: thêm giọng phụ, mỗi cảnh chọn giọng. Trong kịch bản viết `Tên giọng: lời` để gán giọng. Câu Gemini cùng giọng vẫn gộp request.
 - ✅ **Lồng tiếng 1 chạm** (`backend/dubbing.py`, trang `#dubbing`):
   - Đầu vào: link (YouTube, Facebook, TikTok… qua yt-dlp, YouTube dùng Node làm JS runtime) hoặc file MP4/MKV/MOV/MXF….
-  - Ngôn ngữ gốc tự nhận diện hoặc chọn tay. Dịch bằng `gemini-flash-lite-latest`; hết lượt thì tự chuyển model khác.
+  - Ngôn ngữ gốc tự nhận diện hoặc chọn tay. Dịch và rút gọn theo chuỗi model dịch (xem mục "Model dự phòng").
   - Soát sửa: câu dịch cần tăng tốc quá 15 % thì Gemini rút gọn rồi đọc lại; phần còn dư được tăng tốc.
   - Kết quả: MP4 (phụ đề kèm hoặc in cứng), SRT đích + SRT gốc, MP3 giọng. Trình phát bật/tắt phụ đề, có nút mở thư mục.
 - ✅ **Quản lý file** (`backend/files.py`, trang `#files`, menu Tài nguyên):
@@ -96,6 +96,24 @@ API nội bộ: `GET /api/languages`, `GET /api/voices?lang=`, `POST /api/tts`, 
     - `data/audio` chỉ còn file kết quả thật.
   - Trang Lồng tiếng có nút Ẩn / 🗑 Xoá, và tự bỏ thẻ của video đã bị xoá.
 - Edge TTS: tự thử lại 6 lần, giãn dần thời gian chờ, khi máy chủ Edge ngắt kết nối tạm thời.
+- ✅ **Model dự phòng (fallback)**: mọi tác vụ văn bản đi qua `subtitles.gemini_json`.
+  - Các chuỗi model:
+
+    | Tác vụ | Thứ tự thử |
+    |---|---|
+    | Nghe chép audio (Video → SRT, bước nhận dạng của Lồng tiếng) | `GEMINI_TEXT_MODEL` trong `.env` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-flash-latest` → `gemini-flash-lite-latest` |
+    | Dịch (Dịch SRT, Video → SRT có bật dịch, Lồng tiếng) và rút gọn câu (Lồng tiếng) | `gemini-flash-lite-latest` → `gemini-flash-latest` → `gemma-4-31b-it` → `gemini-3.6-flash` → `gemini-3.8-flash` (`TRANSLATE_MODELS`) |
+
+  - Gemma chỉ dùng cho tác vụ chữ: có hạn mức free riêng, nhưng chậm hơn (~30 s/lô) và đôi khi cũng báo 503.
+  - Xử lý lỗi trên mỗi model:
+    - 503/500: thử lại 3 lần (chờ 3/6/9 s) rồi chuyển model kế.
+    - 429 theo phút: chờ đúng `retryDelay` rồi thử lại cùng model.
+    - 429 theo ngày: bỏ qua model đó ít nhất 1 giờ.
+    - 404 hoặc "not supported": chuyển model kế.
+    - Lỗi mạng: thử lại.
+  - Kết quả hiện dòng 🤖 cho biết model nào đã trả lời (kèm số lô). Model tô vàng là model dự phòng.
+  - Gemini TTS: `3.8-flash-tts` → `3.8-flash-lite-tts` → `2.5-flash-preview-tts`, chỉ chuyển khi hết quota ngày. 503 thì thử lại 4 lần trên cùng model.
+  - Thiết kế / Remix giọng: không có dự phòng.
 - Gợi ý tiếp: nhạc nền riêng cho từng đoạn, logo/watermark, xuất nhiều khổ cùng lúc. Google Cloud / OpenAI TTS chưa test (cần key).
 
 ## 5. Cần từ bạn
